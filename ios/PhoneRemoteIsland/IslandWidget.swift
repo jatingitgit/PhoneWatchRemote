@@ -22,7 +22,7 @@ private func symbolName(_ kind: String) -> String {
     }
 }
 
-private func islandItemColor(_ item: IslandItem) -> Color {
+private func tint(_ item: IslandItem) -> Color {
     switch item.kind {
     case "battery":
         if item.progress < 0 { return Color.gray }
@@ -39,6 +39,38 @@ private func islandItemColor(_ item: IslandItem) -> Color {
     }
 }
 
+private func clamped(_ item: IslandItem, _ maxScale: Double) -> IslandItem {
+    var c = item
+    c.scale = min(c.scale, maxScale)
+    return c
+}
+
+/// A built-in symbol, an emoji, or the user's own image.
+struct ItemIcon: View {
+    let item: IslandItem
+    let live: Bool
+    let base: CGFloat
+
+    var body: some View {
+        let s = base * CGFloat(item.scale)
+        if let data = item.icon, let ui = UIImage(data: data) {
+            Image(uiImage: ui)
+                .resizable()
+                .scaledToFit()
+                .frame(width: s, height: s)
+                .opacity(live ? 1.0 : 0.4)
+        } else if item.symbol.hasPrefix("emoji:") {
+            Text(String(item.symbol.dropFirst(6)))
+                .font(.system(size: s * 0.9))
+                .opacity(live ? 1.0 : 0.4)
+        } else {
+            Image(systemName: item.symbol.hasPrefix("sf:") ? String(item.symbol.dropFirst(3)) : symbolName(item.kind))
+                .font(.system(size: s * 0.85, weight: .bold))
+                .foregroundColor(live ? tint(item) : Color.gray)
+        }
+    }
+}
+
 struct ItemTile: View {
     let item: IslandItem
     let live: Bool
@@ -46,9 +78,7 @@ struct ItemTile: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            Image(systemName: symbolName(item.kind))
-                .font(.system(size: big ? 22 : 17, weight: .bold))
-                .foregroundColor(live ? islandItemColor(item) : Color.gray)
+            ItemIcon(item: clamped(item, 1.4), live: live, base: big ? 24 : 18)
             Text(live ? item.text : "--")
                 .font(.system(size: big ? 17 : 14, weight: .semibold))
                 .foregroundColor(.white)
@@ -156,8 +186,7 @@ struct IslandLiveActivity: Widget {
                 }
             } compactLeading: {
                 if let first = context.state.items.first {
-                    Image(systemName: symbolName(first.kind))
-                        .foregroundColor(live ? islandItemColor(first) : Color.gray)
+                    ItemIcon(item: clamped(first, 1.15), live: live, base: 18)
                 } else {
                     Image(systemName: "applewatch")
                         .foregroundColor(.gray)
@@ -168,8 +197,7 @@ struct IslandLiveActivity: Widget {
                     .foregroundColor(.white)
             } minimal: {
                 if let first = context.state.items.first {
-                    Image(systemName: symbolName(first.kind))
-                        .foregroundColor(live ? islandItemColor(first) : Color.gray)
+                    ItemIcon(item: clamped(first, 1.15), live: live, base: 16)
                 } else {
                     Image(systemName: "applewatch")
                         .foregroundColor(.gray)

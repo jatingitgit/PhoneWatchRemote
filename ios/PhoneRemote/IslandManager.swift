@@ -7,6 +7,7 @@ final class IslandManager: ObservableObject {
 
     @Published var statusText = "not started"
     @Published var isRunning = false
+    @Published var iconNote = ""
 
     private var activity: Activity<IslandAttributes>?
     private var cancellables = Set<AnyCancellable>()
@@ -32,7 +33,8 @@ final class IslandManager: ObservableObject {
             remote.$editValues.map { _ in () }.eraseToAnyPublisher(),
             health.$snapshot.map { _ in () }.eraseToAnyPublisher(),
             health.$mask.map { _ in () }.eraseToAnyPublisher(),
-            health.$minutes.map { _ in () }.eraseToAnyPublisher()
+            health.$minutes.map { _ in () }.eraseToAnyPublisher(),
+            IconStore.shared.$version.map { _ in () }.eraseToAnyPublisher()
         ]
         Publishers.MergeMany(triggers)
             .receive(on: DispatchQueue.main)
@@ -75,6 +77,45 @@ final class IslandManager: ObservableObject {
         }
     }
 
+    private func encodedSize(_ s: IslandAttributes.ContentState) -> Int {
+        return (try? JSONEncoder().encode(s).count) ?? 0
+    }
+
+    /// Adds each number's design and size, and the user's own images. Apple limits the island data to about 4 KB, so images are shrunk until everything fits.
+    private func decorated(_ base: IslandAttributes.ContentState) -> IslandAttributes.ContentState {
+        let store = IconStore.shared
+        var designed = base
+        designed.items = base.items.map { (item: IslandItem) -> IslandItem in
+            var c = item
+            if item.kind != "edit" {
+                c.symbol = store.design(for: item.kind)
+                c.scale = store.scale(for: item.kind)
+            }
+            return c
+        }
+        let wantsImage = designed.items.contains { $0.kind != "edit" && store.useCustom($0.kind) }
+        if !wantsImage {
+            iconNote = ""
+            return designed
+        }
+        for px in [48, 40, 32, 28, 24, 20, 16] {
+            var trial = designed
+            trial.items = designed.items.map { (item: IslandItem) -> IslandItem in
+                var c = item
+                if item.kind != "edit", store.useCustom(item.kind), let d = store.islandIconData(item.kind, px: px) {
+                    c.icon = d
+                }
+                return c
+            }
+            if encodedSize(trial) <= 3300 {
+                iconNote = "your images are shown at \(px) px"
+                return trial
+            }
+        }
+        iconNote = "your images are too big for the island, so built-in designs are shown"
+        return designed
+    }
+
     private func currentState() -> IslandAttributes.ContentState {
         let connected = ble?.connectedName != nil
         var items = health?.islandItems() ?? []
@@ -90,7 +131,7 @@ final class IslandManager: ObservableObject {
             }
             items = [IslandItem(kind: "edit", text: value > 0 ? "+\(value)" : "\(value)", progress: -1)]
         }
-        return IslandAttributes.ContentState(
+        let state = IslandAttributes.ContentState(
             connected: connected,
             watchName: ble?.connectedName ?? "Watch",
             editing: editing,
@@ -99,6 +140,7 @@ final class IslandManager: ObservableObject {
             updated: health?.snapshot.time ?? Date(),
             intervalMin: health?.minutes ?? 5
         )
+        return decorated(state)
     }
 
     private func staleDate() -> Date {

@@ -5,6 +5,9 @@ struct IslandItem: Codable, Hashable {
     var kind: String
     var text: String
     var progress: Double
+    var symbol: String = ""
+    var icon: Data? = nil
+    var scale: Double = 1.0
 }
 
 /// Shared by the app and the Dynamic Island extension.

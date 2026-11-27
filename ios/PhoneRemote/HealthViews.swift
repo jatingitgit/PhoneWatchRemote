@@ -1,4 +1,172 @@
 import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
+
+/// How an icon looks in the app (built-in symbol, emoji or the user's image).
+struct IconGlyph: View {
+    let key: String
+    let base: CGFloat
+    @ObservedObject private var icons = IconStore.shared
+
+    var body: some View {
+        let s = base * CGFloat(icons.scale(for: key))
+        if icons.useCustom(key), let img = icons.customImage(key) {
+            Image(uiImage: img)
+                .resizable()
+                .scaledToFit()
+                .frame(width: s, height: s)
+        } else {
+            let d = icons.design(for: key)
+            if d.hasPrefix("emoji:") {
+                Text(String(d.dropFirst(6)))
+                    .font(.system(size: s * 0.9))
+            } else {
+                Image(systemName: String(d.dropFirst(3)))
+                    .font(.system(size: s * 0.85, weight: .bold))
+                    .foregroundColor(HealthStore.color(for: key))
+            }
+        }
+    }
+}
+
+struct IconEditorSheet: View {
+    let metric: HealthMetric
+    let note: String
+    @ObservedObject private var icons = IconStore.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showFiles = false
+    @State private var message = ""
+
+    private func save(_ data: Data) {
+        let ok = icons.setCustom(metric.key, data: data)
+        message = ok ? "Saved. Your image is used on the island." : "Could not read that image."
+    }
+
+    private func buttonLabel(_ text: String, _ symbol: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+            Text(text)
+        }
+        .font(.system(size: 16, weight: .semibold))
+        .foregroundColor(.white)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 13)
+        .background(Color.black)
+        .cornerRadius(12)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    HStack(spacing: 18) {
+                        IconGlyph(key: metric.key, base: 40)
+                        Text(icons.useCustom(metric.key) ? "Your image" : "Built-in design")
+                            .font(.system(size: 15))
+                            .foregroundColor(.white)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+                    .background(Color.black)
+                    .cornerRadius(16)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Size")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.black)
+                        Slider(
+                            value: Binding(
+                                get: { icons.scale(for: metric.key) },
+                                set: { icons.setScale(metric.key, $0) }
+                            ),
+                            in: 0.6...1.6
+                        )
+                        .tint(.black)
+                    }
+
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        buttonLabel("Choose from Photos", "photo")
+                    }
+                    Button {
+                        showFiles = true
+                    } label: {
+                        buttonLabel("Choose from Files (PNG)", "folder")
+                    }
+                    if icons.hasCustom(metric.key) {
+                        Button {
+                            icons.removeCustom(metric.key)
+                            message = "Back to the built-in design."
+                        } label: {
+                            Text("Remove my image")
+                                .font(.system(size: 15))
+                                .foregroundColor(.red)
+                        }
+                    }
+                    if !message.isEmpty {
+                        Text(message)
+                            .font(.system(size: 14))
+                            .foregroundColor(.black)
+                    }
+                    if !note.isEmpty {
+                        Text("Island: " + note)
+                            .font(.system(size: 13))
+                            .foregroundColor(.gray)
+                    }
+                    Text("Apple limits the island's data to about 4 KB, so your images are shrunk together until they fit. Simple, bold PNGs with a transparent background work best.")
+                        .font(.system(size: 12))
+                        .foregroundColor(.gray)
+                }
+                .padding(20)
+            }
+            .background(Color.white)
+            .navigationTitle(metric.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            .onChange(of: photoItem) { newItem in
+                guard let newItem = newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                        save(data)
+                    } else {
+                        message = "Could not load that image."
+                    }
+                    photoItem = nil
+                }
+            }
+            .fileImporter(
+                isPresented: $showFiles,
+                allowedContentTypes: [.png, .image],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if access {
+                            url.stopAccessingSecurityScopedResource()
+                        }
+                    }
+                    if let data = try? Data(contentsOf: url) {
+                        save(data)
+                    } else {
+                        message = "Could not open that file."
+                    }
+                case .failure:
+                    message = "Could not open that file."
+                }
+            }
+        }
+        .preferredColorScheme(.light)
+    }
+}
 
 /// The card on the main screen that opens the Health screen.
 struct HealthLinkCard: View {
@@ -42,6 +210,8 @@ struct HealthScreen: View {
     @EnvironmentObject var health: HealthStore
     @EnvironmentObject var ble: BluetoothManager
     @EnvironmentObject var island: IslandManager
+    @ObservedObject private var icons = IconStore.shared
+    @State private var editing: HealthMetric?
 
     private var lastText: String {
         guard let t = health.snapshot.time else { return "nothing yet" }
@@ -81,8 +251,7 @@ struct HealthScreen: View {
                 }
                 ForEach(items, id: \.kind) { item in
                     HStack(spacing: 5) {
-                        Image(systemName: HealthStore.symbol(for: item.kind))
-                            .foregroundColor(HealthStore.color(for: item.kind))
+                        IconGlyph(key: item.kind, base: 18)
                         Text(item.text)
                             .foregroundColor(.white)
                             .font(.system(size: 14, weight: .semibold))
@@ -135,12 +304,42 @@ struct HealthScreen: View {
         .cornerRadius(14)
     }
 
+    private func designMenu(_ m: HealthMetric) -> some View {
+        Menu {
+            ForEach(IconStore.designs(for: m.key)) { d in
+                Button {
+                    icons.setDesign(m.key, d.id)
+                } label: {
+                    if d.id.hasPrefix("emoji:") {
+                        Text(String(d.id.dropFirst(6)) + "  " + d.label)
+                    } else {
+                        Label(d.label, systemImage: String(d.id.dropFirst(3)))
+                    }
+                }
+            }
+            Divider()
+            Button {
+                editing = m
+            } label: {
+                Label("Your own image and size...", systemImage: "photo.on.rectangle")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                IconGlyph(key: m.key, base: 26)
+                    .frame(minWidth: 30)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.gray)
+            }
+            .padding(8)
+            .background(Color.white)
+            .cornerRadius(10)
+        }
+    }
+
     private func metricRow(_ m: HealthMetric) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: m.symbol)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundColor(HealthStore.color(for: m.key))
-                .frame(width: 34)
+            designMenu(m)
             VStack(alignment: .leading, spacing: 2) {
                 Text(m.title)
                     .font(.system(size: 16, weight: .semibold))
@@ -194,7 +393,7 @@ struct HealthScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 previewStrip
                 statusCard
-                Text("Turn a number on to show it on the Dynamic Island.")
+                Text("Turn a number on to show it on the Dynamic Island. Tap an icon's arrow to change its design.")
                     .font(.system(size: 13))
                     .foregroundColor(.gray)
                 ForEach(HealthStore.metrics) { m in
@@ -211,6 +410,9 @@ struct HealthScreen: View {
         .navigationTitle("Health")
         .onAppear {
             health.requestNow()
+        }
+        .sheet(item: $editing) { m in
+            IconEditorSheet(metric: m, note: island.iconNote)
         }
     }
 }
