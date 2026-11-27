@@ -22,7 +22,7 @@ private func symbolName(_ kind: String) -> String {
     }
 }
 
-private func islandItemColor(_ item: IslandItem) -> Color {
+private func tint(_ item: IslandItem) -> Color {
     switch item.kind {
     case "battery":
         if item.progress < 0 { return Color.gray }
@@ -39,9 +39,22 @@ private func islandItemColor(_ item: IslandItem) -> Color {
     }
 }
 
+private func isWide(_ item: IslandItem) -> Bool {
+    return item.icon != nil && item.w > 120
+}
+
 private func clamped(_ item: IslandItem, _ maxScale: Double) -> IslandItem {
     var c = item
     c.scale = min(c.scale, maxScale)
+    return c
+}
+
+/// In the small compact and minimal views a wide image is replaced by the built-in symbol.
+private func compactItem(_ item: IslandItem) -> IslandItem {
+    var c = clamped(item, 1.15)
+    if isWide(item) {
+        c.icon = nil
+    }
     return c
 }
 
@@ -50,14 +63,19 @@ struct ItemIcon: View {
     let item: IslandItem
     let live: Bool
     let base: CGFloat
+    let maxW: CGFloat
+    let maxH: CGFloat
 
     var body: some View {
         let s = base * CGFloat(item.scale)
         if let data = item.icon, let ui = UIImage(data: data) {
+            let bw = min(maxW, CGFloat(item.w > 0 ? item.w : Double(s)))
+            let bh = min(maxH, CGFloat(item.h > 0 ? item.h : Double(s)))
             Image(uiImage: ui)
                 .resizable()
+                .interpolation(item.crisp ? Image.Interpolation.none : Image.Interpolation.high)
                 .scaledToFit()
-                .frame(width: s, height: s)
+                .frame(width: bw, height: bh)
                 .opacity(live ? 1.0 : 0.4)
         } else if item.symbol.hasPrefix("emoji:") {
             Text(String(item.symbol.dropFirst(6)))
@@ -66,7 +84,7 @@ struct ItemIcon: View {
         } else {
             Image(systemName: item.symbol.hasPrefix("sf:") ? String(item.symbol.dropFirst(3)) : symbolName(item.kind))
                 .font(.system(size: s * 0.85, weight: .bold))
-                .foregroundColor(live ? islandItemColor(item) : Color.gray)
+                .foregroundColor(live ? tint(item) : Color.gray)
         }
     }
 }
@@ -74,13 +92,30 @@ struct ItemIcon: View {
 struct ItemTile: View {
     let item: IslandItem
     let live: Bool
-    let big: Bool
 
     var body: some View {
         VStack(spacing: 2) {
-            ItemIcon(item: clamped(item, 1.4), live: live, base: big ? 24 : 18)
+            ItemIcon(item: clamped(item, 1.4), live: live, base: 24, maxW: 110, maxH: 60)
             Text(live ? item.text : "--")
-                .font(.system(size: big ? 17 : 14, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(.white)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// A wide image gets a whole row so it can use the full width of the island.
+struct WideTile: View {
+    let item: IslandItem
+    let live: Bool
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ItemIcon(item: item, live: live, base: 24, maxW: 340, maxH: 80)
+            Text(live ? item.text : "--")
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(.white)
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
@@ -94,23 +129,30 @@ struct TileGrid: View {
     let live: Bool
 
     var body: some View {
-        let first = Array(items.prefix(3))
-        let second = Array(items.dropFirst(3).prefix(3))
+        let wide = items.filter { isWide($0) }
+        let normal = items.filter { !isWide($0) }
+        let first = Array(normal.prefix(3))
+        let second = Array(normal.dropFirst(3).prefix(3))
         VStack(spacing: 8) {
             if items.isEmpty {
                 Text("Choose what to show in the Phone Remote app")
                     .font(.system(size: 13))
                     .foregroundColor(.gray)
             }
-            HStack(spacing: 6) {
-                ForEach(first, id: \.kind) { item in
-                    ItemTile(item: item, live: live, big: true)
+            ForEach(wide, id: \.kind) { item in
+                WideTile(item: item, live: live)
+            }
+            if !first.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(first, id: \.kind) { item in
+                        ItemTile(item: item, live: live)
+                    }
                 }
             }
             if !second.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(second, id: \.kind) { item in
-                        ItemTile(item: item, live: live, big: true)
+                        ItemTile(item: item, live: live)
                     }
                 }
             }
@@ -186,7 +228,7 @@ struct IslandLiveActivity: Widget {
                 }
             } compactLeading: {
                 if let first = context.state.items.first {
-                    ItemIcon(item: clamped(first, 1.15), live: live, base: 18)
+                    ItemIcon(item: compactItem(first), live: live, base: 18, maxW: 50, maxH: 34)
                 } else {
                     Image(systemName: "applewatch")
                         .foregroundColor(.gray)
@@ -197,7 +239,7 @@ struct IslandLiveActivity: Widget {
                     .foregroundColor(.white)
             } minimal: {
                 if let first = context.state.items.first {
-                    ItemIcon(item: clamped(first, 1.15), live: live, base: 16)
+                    ItemIcon(item: compactItem(first), live: live, base: 16, maxW: 34, maxH: 34)
                 } else {
                     Image(systemName: "applewatch")
                         .foregroundColor(.gray)

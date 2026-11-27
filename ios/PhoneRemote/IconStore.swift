@@ -6,10 +6,13 @@ struct IconDesign: Identifiable, Hashable {
     let label: String
 }
 
-/// Remembers which icon design, own image and size each number uses on the island.
+/// Remembers which icon design, own image, size and length each number uses on the island.
 final class IconStore: ObservableObject {
 
     static let shared = IconStore()
+
+    static let maxLength = 340.0
+    static let maxHeight = 80.0
 
     @Published var version = 0
 
@@ -111,6 +114,8 @@ final class IconStore: ObservableObject {
         version += 1
     }
 
+    // MARK: - Own image
+
     private func folder() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("icons", isDirectory: true)
@@ -134,30 +139,36 @@ final class IconStore: ObservableObject {
         return UIImage(contentsOfFile: file(key).path)
     }
 
-    private func resized(_ image: UIImage, side: CGFloat) -> UIImage {
+    func aspect(_ key: String) -> Double {
+        guard let img = customImage(key), img.size.height > 0 else { return 1.0 }
+        return max(0.1, Double(img.size.width / img.size.height))
+    }
+
+    /// Keeps the image's shape (no square padding). Never enlarges.
+    private func fitted(_ image: UIImage, longest: CGFloat) -> UIImage {
+        let pw = max(image.size.width * image.scale, 1)
+        let ph = max(image.size.height * image.scale, 1)
+        let f = min(1, longest / max(pw, ph))
+        let size = CGSize(width: max(1, (pw * f).rounded()), height: max(1, (ph * f).rounded()))
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
         format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
-        return renderer.image { _ in
-            let w = max(image.size.width, 1)
-            let h = max(image.size.height, 1)
-            let f = min(side / w, side / h)
-            let dw = w * f
-            let dh = h * f
-            image.draw(in: CGRect(x: (side - dw) / 2, y: (side - dh) / 2, width: dw, height: dh))
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
         }
     }
 
     func setCustom(_ key: String, data: Data) -> Bool {
         guard let img = UIImage(data: data) else { return false }
-        guard let png = resized(img, side: 192).pngData() else { return false }
+        guard let png = fitted(img, longest: 512).pngData() else { return false }
         do {
             try png.write(to: file(key), options: .atomic)
         } catch {
             return false
         }
         defaults.set(true, forKey: "icon_custom_" + key)
+        defaults.removeObject(forKey: "icon_w_" + key)
+        defaults.removeObject(forKey: "icon_h_" + key)
         version += 1
         return true
     }
@@ -165,12 +176,70 @@ final class IconStore: ObservableObject {
     func removeCustom(_ key: String) {
         try? FileManager.default.removeItem(at: file(key))
         defaults.set(false, forKey: "icon_custom_" + key)
+        defaults.removeObject(forKey: "icon_w_" + key)
+        defaults.removeObject(forKey: "icon_h_" + key)
         version += 1
     }
 
-    /// The user's image at a small size for the island.
-    func islandIconData(_ key: String, px: Int) -> Data? {
+    /// The user's image at a small size for the island (longest side in pixels).
+    func islandIconData(_ key: String, longest: Int) -> Data? {
         guard useCustom(key), let img = customImage(key) else { return nil }
-        return resized(img, side: CGFloat(px)).pngData()
+        return fitted(img, longest: CGFloat(longest)).pngData()
+    }
+
+    // MARK: - Length and height on the island (points)
+
+    func box(_ key: String) -> (w: Double, h: Double) {
+        let a = aspect(key)
+        var w = defaults.double(forKey: "icon_w_" + key)
+        var h = defaults.double(forKey: "icon_h_" + key)
+        if w == 0 && h == 0 {
+            h = 28
+            w = h * a
+            if w > IconStore.maxLength {
+                w = IconStore.maxLength
+                h = w / a
+            }
+        } else if w == 0 {
+            w = h * a
+        } else if h == 0 {
+            h = w / a
+        }
+        return (min(IconStore.maxLength, max(16, w)), min(IconStore.maxHeight, max(12, h)))
+    }
+
+    func setLength(_ key: String, _ value: Double) {
+        let a = aspect(key)
+        var w = min(IconStore.maxLength, max(16, value))
+        var h = w / a
+        if h > IconStore.maxHeight {
+            h = IconStore.maxHeight
+            w = h * a
+        }
+        defaults.set(w, forKey: "icon_w_" + key)
+        defaults.set(h, forKey: "icon_h_" + key)
+        version += 1
+    }
+
+    func setHeight(_ key: String, _ value: Double) {
+        let a = aspect(key)
+        var h = min(IconStore.maxHeight, max(12, value))
+        var w = h * a
+        if w > IconStore.maxLength {
+            w = IconStore.maxLength
+            h = w / a
+        }
+        defaults.set(w, forKey: "icon_w_" + key)
+        defaults.set(h, forKey: "icon_h_" + key)
+        version += 1
+    }
+
+    func crisp(_ key: String) -> Bool {
+        return defaults.bool(forKey: "icon_crisp_" + key)
+    }
+
+    func setCrisp(_ key: String, _ value: Bool) {
+        defaults.set(value, forKey: "icon_crisp_" + key)
+        version += 1
     }
 }

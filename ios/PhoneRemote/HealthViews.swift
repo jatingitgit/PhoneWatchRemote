@@ -2,7 +2,7 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
-/// How an icon looks in the app (built-in symbol, emoji or the user's image).
+/// How an icon looks in the app list (built-in symbol, emoji or the user's image in a square).
 struct IconGlyph: View {
     let key: String
     let base: CGFloat
@@ -13,8 +13,9 @@ struct IconGlyph: View {
         if icons.useCustom(key), let img = icons.customImage(key) {
             Image(uiImage: img)
                 .resizable()
+                .interpolation(icons.crisp(key) ? Image.Interpolation.none : Image.Interpolation.high)
                 .scaledToFit()
-                .frame(width: s, height: s)
+                .frame(width: base, height: base)
         } else {
             let d = icons.design(for: key)
             if d.hasPrefix("emoji:") {
@@ -25,6 +26,26 @@ struct IconGlyph: View {
                     .font(.system(size: s * 0.85, weight: .bold))
                     .foregroundColor(HealthStore.color(for: key))
             }
+        }
+    }
+}
+
+/// The icon at its real length on the island (shrunk only if it does not fit on screen).
+struct IconPreview: View {
+    let key: String
+    @ObservedObject private var icons = IconStore.shared
+
+    var body: some View {
+        if icons.useCustom(key), let img = icons.customImage(key) {
+            let b = icons.box(key)
+            let f = min(1.0, 300.0 / b.w)
+            Image(uiImage: img)
+                .resizable()
+                .interpolation(icons.crisp(key) ? Image.Interpolation.none : Image.Interpolation.high)
+                .scaledToFit()
+                .frame(width: CGFloat(b.w * f), height: CGFloat(b.h * f))
+        } else {
+            IconGlyph(key: key, base: 40)
         }
     }
 }
@@ -56,34 +77,77 @@ struct IconEditorSheet: View {
         .cornerRadius(12)
     }
 
+    private var sizeControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if icons.useCustom(metric.key) {
+                Text("Length: \(Int(icons.box(metric.key).w)) pt")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.black)
+                Slider(
+                    value: Binding(
+                        get: { icons.box(metric.key).w },
+                        set: { icons.setLength(metric.key, $0) }
+                    ),
+                    in: 24...IconStore.maxLength
+                )
+                .tint(.black)
+                Text("Height: \(Int(icons.box(metric.key).h)) pt")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.black)
+                Slider(
+                    value: Binding(
+                        get: { icons.box(metric.key).h },
+                        set: { icons.setHeight(metric.key, $0) }
+                    ),
+                    in: 12...IconStore.maxHeight
+                )
+                .tint(.black)
+                Button {
+                    icons.setLength(metric.key, IconStore.maxLength)
+                } label: {
+                    buttonLabel("Fit to full island width", "arrow.left.and.right")
+                }
+                Toggle("Crisp pixels (for pixel art)", isOn: Binding(
+                    get: { icons.crisp(metric.key) },
+                    set: { icons.setCrisp(metric.key, $0) }
+                ))
+                .font(.system(size: 15))
+                .tint(.black)
+                Text("Length and height keep your image's shape. The expanded island is about 371 pt wide (408 pt on Plus and Max models), so 340 pt is nearly the full width. An image wider than 120 pt gets its own row there. The small collapsed island is only about 52 pt wide on each side, so it shows the built-in design instead of a wide image.")
+                    .font(.system(size: 12))
+                    .foregroundColor(.gray)
+            } else {
+                Text("Size")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.black)
+                Slider(
+                    value: Binding(
+                        get: { icons.scale(for: metric.key) },
+                        set: { icons.setScale(metric.key, $0) }
+                    ),
+                    in: 0.6...1.6
+                )
+                .tint(.black)
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    HStack(spacing: 18) {
-                        IconGlyph(key: metric.key, base: 40)
+                    VStack(spacing: 8) {
+                        IconPreview(key: metric.key)
                         Text(icons.useCustom(metric.key) ? "Your image" : "Built-in design")
-                            .font(.system(size: 15))
-                            .foregroundColor(.white)
+                            .font(.system(size: 13))
+                            .foregroundColor(Color(white: 0.7))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(20)
                     .background(Color.black)
                     .cornerRadius(16)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Size")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.black)
-                        Slider(
-                            value: Binding(
-                                get: { icons.scale(for: metric.key) },
-                                set: { icons.setScale(metric.key, $0) }
-                            ),
-                            in: 0.6...1.6
-                        )
-                        .tint(.black)
-                    }
+                    sizeControls
 
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         buttonLabel("Choose from Photos", "photo")
@@ -113,7 +177,7 @@ struct IconEditorSheet: View {
                             .font(.system(size: 13))
                             .foregroundColor(.gray)
                     }
-                    Text("Apple limits the island's data to about 4 KB, so your images are shrunk together until they fit. Simple, bold PNGs with a transparent background work best.")
+                    Text("Apple limits the island's data to about 4 KB, so your images are shrunk together until they fit. Bold shapes and pixel art with a transparent background work best.")
                         .font(.system(size: 12))
                         .foregroundColor(.gray)
                 }
@@ -321,7 +385,7 @@ struct HealthScreen: View {
             Button {
                 editing = m
             } label: {
-                Label("Your own image and size...", systemImage: "photo.on.rectangle")
+                Label("Your own image, length and size...", systemImage: "photo.on.rectangle")
             }
         } label: {
             HStack(spacing: 4) {
@@ -393,7 +457,7 @@ struct HealthScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 previewStrip
                 statusCard
-                Text("Turn a number on to show it on the Dynamic Island. Tap an icon's arrow to change its design.")
+                Text("Turn a number on to show it on the Dynamic Island. Tap an icon's arrow to change its design, or to use your own image with a custom length.")
                     .font(.system(size: 13))
                     .foregroundColor(.gray)
                 ForEach(HealthStore.metrics) { m in

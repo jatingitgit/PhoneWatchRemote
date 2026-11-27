@@ -8,6 +8,9 @@ struct IslandItem: Codable, Hashable {
     var symbol: String = ""
     var icon: Data? = nil
     var scale: Double = 1.0
+    var w: Double = 0
+    var h: Double = 0
+    var crisp: Bool = false
 }
 
 /// Shared by the app and the Dynamic Island extension.

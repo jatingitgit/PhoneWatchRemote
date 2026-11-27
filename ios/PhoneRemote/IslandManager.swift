@@ -81,7 +81,7 @@ final class IslandManager: ObservableObject {
         return (try? JSONEncoder().encode(s).count) ?? 0
     }
 
-    /// Adds each number's design and size, and the user's own images. Apple limits the island data to about 4 KB, so images are shrunk until everything fits.
+    /// Adds each number's design, size and the user's own images. Apple limits the island data to about 4 KB, so images are shrunk until everything fits.
     private func decorated(_ base: IslandAttributes.ContentState) -> IslandAttributes.ContentState {
         let store = IconStore.shared
         var designed = base
@@ -98,17 +98,21 @@ final class IslandManager: ObservableObject {
             iconNote = ""
             return designed
         }
-        for px in [48, 40, 32, 28, 24, 20, 16] {
+        for px in [128, 112, 96, 80, 64, 56, 48, 40, 32, 24, 16] {
             var trial = designed
             trial.items = designed.items.map { (item: IslandItem) -> IslandItem in
                 var c = item
-                if item.kind != "edit", store.useCustom(item.kind), let d = store.islandIconData(item.kind, px: px) {
+                if item.kind != "edit", store.useCustom(item.kind), let d = store.islandIconData(item.kind, longest: px) {
                     c.icon = d
+                    let b = store.box(item.kind)
+                    c.w = b.w
+                    c.h = b.h
+                    c.crisp = store.crisp(item.kind)
                 }
                 return c
             }
             if encodedSize(trial) <= 3300 {
-                iconNote = "your images are shown at \(px) px"
+                iconNote = "your images are sent at up to \(px) px on the long side"
                 return trial
             }
         }
