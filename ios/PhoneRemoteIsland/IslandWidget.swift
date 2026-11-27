@@ -22,7 +22,7 @@ private func symbolName(_ kind: String) -> String {
     }
 }
 
-private func tint(_ item: IslandItem) -> Color {
+private func islandItemColor(_ item: IslandItem) -> Color {
     switch item.kind {
     case "battery":
         if item.progress < 0 { return Color.gray }
@@ -48,7 +48,7 @@ struct ItemTile: View {
         VStack(spacing: 2) {
             Image(systemName: symbolName(item.kind))
                 .font(.system(size: big ? 22 : 17, weight: .bold))
-                .foregroundColor(live ? tint(item) : Color.gray)
+                .foregroundColor(live ? islandItemColor(item) : Color.gray)
             Text(live ? item.text : "--")
                 .font(.system(size: big ? 17 : 14, weight: .semibold))
                 .foregroundColor(.white)
@@ -157,7 +157,7 @@ struct IslandLiveActivity: Widget {
             } compactLeading: {
                 if let first = context.state.items.first {
                     Image(systemName: symbolName(first.kind))
-                        .foregroundColor(live ? tint(first) : Color.gray)
+                        .foregroundColor(live ? islandItemColor(first) : Color.gray)
                 } else {
                     Image(systemName: "applewatch")
                         .foregroundColor(.gray)
@@ -169,7 +169,7 @@ struct IslandLiveActivity: Widget {
             } minimal: {
                 if let first = context.state.items.first {
                     Image(systemName: symbolName(first.kind))
-                        .foregroundColor(live ? tint(first) : Color.gray)
+                        .foregroundColor(live ? islandItemColor(first) : Color.gray)
                 } else {
                     Image(systemName: "applewatch")
                         .foregroundColor(.gray)
