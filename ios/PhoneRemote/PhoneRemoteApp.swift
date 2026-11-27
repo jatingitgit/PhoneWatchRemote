@@ -9,6 +9,7 @@ struct PhoneRemoteApp: App {
     @StateObject private var contacts = ContactsManager()
     @StateObject private var artwork = ArtworkManager()
     @StateObject private var island = IslandManager()
+    @StateObject private var health = HealthStore()
 
     var body: some Scene {
         WindowGroup {
@@ -20,6 +21,7 @@ struct PhoneRemoteApp: App {
                 .environmentObject(contacts)
                 .environmentObject(artwork)
                 .environmentObject(island)
+                .environmentObject(health)
         }
     }
 }

@@ -9,84 +9,110 @@ struct IslandBundle: WidgetBundle {
     }
 }
 
-private func isLive(_ s: IslandAttributes.ContentState, _ stale: Bool) -> Bool {
-    return s.connected && !stale
-}
-
-private func ringColor(_ s: IslandAttributes.ContentState, _ stale: Bool) -> Color {
-    if !isLive(s, stale) { return Color.gray }
-    if s.editing { return Color.orange }
-    if s.charging { return Color.green }
-    if s.battery >= 50 { return Color.green }
-    if s.battery >= 20 { return Color.yellow }
-    return Color.red
-}
-
-private func valueText(_ s: IslandAttributes.ContentState, _ stale: Bool) -> String {
-    if !isLive(s, stale) { return "--" }
-    if s.editing { return s.toolValue > 0 ? "+\(s.toolValue)" : "\(s.toolValue)" }
-    return s.battery >= 0 ? "\(s.battery)%" : "--"
-}
-
-private func statusLine(_ s: IslandAttributes.ContentState, _ stale: Bool) -> String {
-    if !s.connected { return "Watch not connected" }
-    if stale { return "No recent update" }
-    if s.editing { return "Editing: \(s.tool)" }
-    let bolt = s.charging ? "  charging" : ""
-    return "\(s.watchName)  \(s.battery >= 0 ? "\(s.battery)%" : "--")\(bolt)"
-}
-
-/// A vertical 2D watch: strap above, face in the middle, strap below.
-struct WatchGlyph: View {
-    let state: IslandAttributes.ContentState
-    let stale: Bool
-    let scale: CGFloat
-    let showText: Bool
-
-    private var progress: Double {
-        if state.editing && isLive(state, stale) {
-            return Double(state.toolValue + 100) / 200.0
-        }
-        return state.battery >= 0 ? Double(state.battery) / 100.0 : 0
+private func symbolName(_ kind: String) -> String {
+    switch kind {
+    case "battery": return "battery.100"
+    case "heart": return "heart.fill"
+    case "steps": return "shoeprints.fill"
+    case "calories": return "flame.fill"
+    case "distance": return "location.fill"
+    case "floors": return "mountain.2.fill"
+    case "edit": return "slider.horizontal.3"
+    default: return "circle.fill"
     }
+}
 
-    private var strap: Color {
-        return isLive(state, stale) ? Color(red: 0.2, green: 0.78, blue: 0.35) : Color(white: 0.4)
+private func tint(_ item: IslandItem) -> Color {
+    switch item.kind {
+    case "battery":
+        if item.progress < 0 { return Color.gray }
+        if item.progress >= 0.5 { return Color.green }
+        if item.progress >= 0.2 { return Color.yellow }
+        return Color.red
+    case "heart": return Color(red: 1.0, green: 0.25, blue: 0.35)
+    case "steps": return Color(red: 0.2, green: 0.85, blue: 0.4)
+    case "calories": return Color.orange
+    case "distance": return Color(red: 0.3, green: 0.7, blue: 1.0)
+    case "floors": return Color(red: 0.7, green: 0.5, blue: 1.0)
+    case "edit": return Color.orange
+    default: return Color.white
     }
+}
+
+struct ItemTile: View {
+    let item: IslandItem
+    let live: Bool
+    let big: Bool
 
     var body: some View {
-        let w = 50 * scale
-        let h = 62 * scale
-        let ring = CGFloat(max(0.03, min(1.0, progress)))
-        VStack(spacing: 2 * scale) {
-            RoundedRectangle(cornerRadius: 4 * scale)
-                .fill(strap)
-                .frame(width: w * 0.62, height: 15 * scale)
-            ZStack {
-                RoundedRectangle(cornerRadius: 13 * scale)
-                    .fill(Color.black)
-                RoundedRectangle(cornerRadius: 13 * scale)
-                    .stroke(Color.white.opacity(0.3), lineWidth: 2 * scale)
-                Circle()
-                    .stroke(Color.white.opacity(0.15), lineWidth: 3.5 * scale)
-                    .padding(8 * scale)
-                Circle()
-                    .trim(from: 0, to: ring)
-                    .stroke(ringColor(state, stale), style: StrokeStyle(lineWidth: 3.5 * scale, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .padding(8 * scale)
-                if showText {
-                    Text(valueText(state, stale))
-                        .font(.system(size: 13 * scale, weight: .bold))
-                        .foregroundColor(.white)
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
+        VStack(spacing: 2) {
+            Image(systemName: symbolName(item.kind))
+                .font(.system(size: big ? 22 : 17, weight: .bold))
+                .foregroundColor(live ? tint(item) : Color.gray)
+            Text(live ? item.text : "--")
+                .font(.system(size: big ? 17 : 14, weight: .semibold))
+                .foregroundColor(.white)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+struct TileGrid: View {
+    let items: [IslandItem]
+    let live: Bool
+
+    var body: some View {
+        let first = Array(items.prefix(3))
+        let second = Array(items.dropFirst(3).prefix(3))
+        VStack(spacing: 8) {
+            if items.isEmpty {
+                Text("Choose what to show in the Phone Remote app")
+                    .font(.system(size: 13))
+                    .foregroundColor(.gray)
+            }
+            HStack(spacing: 6) {
+                ForEach(first, id: \.kind) { item in
+                    ItemTile(item: item, live: live, big: true)
                 }
             }
-            .frame(width: w, height: h)
-            RoundedRectangle(cornerRadius: 4 * scale)
-                .fill(strap)
-                .frame(width: w * 0.62, height: 15 * scale)
+            if !second.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(second, id: \.kind) { item in
+                        ItemTile(item: item, live: live, big: true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct FooterLine: View {
+    let state: IslandAttributes.ContentState
+    let stale: Bool
+
+    var body: some View {
+        if !state.connected {
+            Text("Watch not connected")
+                .font(.system(size: 12))
+                .foregroundColor(.gray)
+        } else if state.editing {
+            Text("Editing: \(state.tool)")
+                .font(.system(size: 12))
+                .foregroundColor(.orange)
+        } else if stale {
+            Text("No recent update")
+                .font(.system(size: 12))
+                .foregroundColor(.gray)
+        } else {
+            HStack(spacing: 4) {
+                Text("Updated")
+                Text(state.updated, style: .time)
+                Text("- every \(state.intervalMin) min")
+            }
+            .font(.system(size: 12))
+            .foregroundColor(Color(white: 0.75))
         }
     }
 }
@@ -96,17 +122,9 @@ struct LockScreenView: View {
     let stale: Bool
 
     var body: some View {
-        HStack(spacing: 14) {
-            WatchGlyph(state: state, stale: stale, scale: 0.75, showText: true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(valueText(state, stale))
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundColor(.white)
-                Text(statusLine(state, stale))
-                    .font(.system(size: 14))
-                    .foregroundColor(Color(white: 0.8))
-            }
-            Spacer()
+        VStack(spacing: 8) {
+            TileGrid(items: state.items, live: state.connected && !stale)
+            FooterLine(state: state, stale: stale)
         }
         .padding(14)
     }
@@ -117,33 +135,45 @@ struct IslandLiveActivity: Widget {
         ActivityConfiguration(for: IslandAttributes.self) { context in
             LockScreenView(state: context.state, stale: context.isStale)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let live = context.state.connected && !context.isStale
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    WatchGlyph(state: context.state, stale: context.isStale, scale: 0.62, showText: true)
+                    Circle()
+                        .fill(live ? Color.green : Color.gray)
+                        .frame(width: 10, height: 10)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(valueText(context.state, context.isStale))
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundColor(ringColor(context.state, context.isStale))
-                        Text(context.state.editing ? "edit" : "battery")
-                            .font(.system(size: 11))
-                            .foregroundColor(.gray)
-                    }
+                    Text(context.state.watchName)
+                        .font(.system(size: 12))
+                        .foregroundColor(.gray)
+                        .lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(statusLine(context.state, context.isStale))
-                        .font(.system(size: 13))
-                        .foregroundColor(Color(white: 0.85))
+                    VStack(spacing: 6) {
+                        TileGrid(items: context.state.items, live: live)
+                        FooterLine(state: context.state, stale: context.isStale)
+                    }
                 }
             } compactLeading: {
-                WatchGlyph(state: context.state, stale: context.isStale, scale: 0.34, showText: false)
+                if let first = context.state.items.first {
+                    Image(systemName: symbolName(first.kind))
+                        .foregroundColor(live ? tint(first) : Color.gray)
+                } else {
+                    Image(systemName: "applewatch")
+                        .foregroundColor(.gray)
+                }
             } compactTrailing: {
-                Text(valueText(context.state, context.isStale))
+                Text(live ? (context.state.items.first?.text ?? "--") : "--")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(ringColor(context.state, context.isStale))
+                    .foregroundColor(.white)
             } minimal: {
-                WatchGlyph(state: context.state, stale: context.isStale, scale: 0.3, showText: false)
+                if let first = context.state.items.first {
+                    Image(systemName: symbolName(first.kind))
+                        .foregroundColor(live ? tint(first) : Color.gray)
+                } else {
+                    Image(systemName: "applewatch")
+                        .foregroundColor(.gray)
+                }
             }
             .keylineTint(Color.green)
         }

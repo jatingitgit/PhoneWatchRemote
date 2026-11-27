@@ -36,6 +36,8 @@ final class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelega
     var onContactsEvent: ((String) -> Void)?
     /// Called with each longer message the watch sends (type, payload).
     var onFrame: ((UInt8, Data) -> Void)?
+    /// More listeners for longer messages (health numbers).
+    var frameObservers: [(UInt8, Data) -> Void] = []
 
     private var frameBuffer = Data()
     private var frameTotal = 0
@@ -257,6 +259,9 @@ final class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelega
             frameBuffer = Data()
             frameTotal = 0
             onFrame?(t, payload)
+            for observer in frameObservers {
+                observer(t, payload)
+            }
         }
     }
 

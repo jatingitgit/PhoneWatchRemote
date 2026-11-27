@@ -36,6 +36,7 @@ struct RootView: View {
     @EnvironmentObject var contacts: ContactsManager
     @EnvironmentObject var artwork: ArtworkManager
     @EnvironmentObject var island: IslandManager
+    @EnvironmentObject var health: HealthStore
     @State private var skipped = false
 
     var body: some View {
@@ -52,7 +53,8 @@ struct RootView: View {
             music.attach(ble: ble, settings: settings)
             contacts.attach(ble: ble, settings: settings)
             artwork.attach(ble: ble)
-            island.attach(ble: ble, remote: remote, settings: settings)
+            health.attach(ble: ble)
+            island.attach(ble: ble, remote: remote, settings: settings, health: health)
         }
     }
 }
@@ -267,6 +269,8 @@ struct MainView: View {
                     MusicCard()
 
                     IslandCard()
+
+                    HealthCard()
 
                     Button("Gallery") {
                         openGallery()

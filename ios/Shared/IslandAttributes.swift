@@ -1,16 +1,22 @@
 import ActivityKit
 import Foundation
 
+struct IslandItem: Codable, Hashable {
+    var kind: String
+    var text: String
+    var progress: Double
+}
+
 /// Shared by the app and the Dynamic Island extension.
 struct IslandAttributes: ActivityAttributes {
     public struct ContentState: Codable, Hashable {
         var connected: Bool
-        var battery: Int
-        var charging: Bool
+        var watchName: String
         var editing: Bool
         var tool: String
-        var toolValue: Int
-        var watchName: String
+        var items: [IslandItem]
+        var updated: Date
+        var intervalMin: Int
     }
 
     var name: String
