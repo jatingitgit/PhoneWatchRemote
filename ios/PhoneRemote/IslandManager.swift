@@ -75,45 +75,9 @@ final class IslandManager: ObservableObject {
         }
     }
 
-    private func number(_ n: Int) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
-    }
-
-    private func buildItems() -> [IslandItem] {
-        guard let h = health else { return [] }
-        let s = h.snapshot
-        var out: [IslandItem] = []
-        if h.isOn(HealthStore.bitBattery) {
-            out.append(IslandItem(
-                kind: "battery",
-                text: s.battery >= 0 ? "\(s.battery)%" : "--",
-                progress: s.battery >= 0 ? Double(s.battery) / 100.0 : -1
-            ))
-        }
-        if h.isOn(HealthStore.bitHeart) {
-            out.append(IslandItem(kind: "heart", text: s.heartRate > 0 ? "\(s.heartRate)" : "--", progress: -1))
-        }
-        if h.isOn(HealthStore.bitSteps) {
-            out.append(IslandItem(kind: "steps", text: s.steps >= 0 ? number(s.steps) : "--", progress: -1))
-        }
-        if h.isOn(HealthStore.bitCalories) {
-            out.append(IslandItem(kind: "calories", text: s.calories >= 0 ? "\(s.calories) kcal" : "--", progress: -1))
-        }
-        if h.isOn(HealthStore.bitDistance) {
-            let km = s.distance >= 0 ? String(format: "%.1f km", Double(s.distance) / 1000.0) : "--"
-            out.append(IslandItem(kind: "distance", text: km, progress: -1))
-        }
-        if h.isOn(HealthStore.bitFloors) {
-            out.append(IslandItem(kind: "floors", text: s.floors >= 0 ? "\(s.floors)" : "--", progress: -1))
-        }
-        return out
-    }
-
     private func currentState() -> IslandAttributes.ContentState {
         let connected = ble?.connectedName != nil
-        var items = buildItems()
+        var items = health?.islandItems() ?? []
         var editing = false
         var tool = ""
         if let r = remote, r.mode == .edit, connected {

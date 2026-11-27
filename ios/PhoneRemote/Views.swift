@@ -270,7 +270,7 @@ struct MainView: View {
 
                     IslandCard()
 
-                    HealthCard()
+                    HealthLinkCard()
 
                     Button("Gallery") {
                         openGallery()
