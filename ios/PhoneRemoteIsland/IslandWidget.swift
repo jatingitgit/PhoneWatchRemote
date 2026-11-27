@@ -22,7 +22,7 @@ private func symbolName(_ kind: String) -> String {
     }
 }
 
-private func tint(_ item: IslandItem) -> Color {
+private func islandItemColor(_ item: IslandItem) -> Color {
     switch item.kind {
     case "battery":
         if item.progress < 0 { return Color.gray }
@@ -84,7 +84,7 @@ struct ItemIcon: View {
         } else {
             Image(systemName: item.symbol.hasPrefix("sf:") ? String(item.symbol.dropFirst(3)) : symbolName(item.kind))
                 .font(.system(size: s * 0.85, weight: .bold))
-                .foregroundColor(live ? tint(item) : Color.gray)
+                .foregroundColor(live ? islandItemColor(item) : Color.gray)
         }
     }
 }
