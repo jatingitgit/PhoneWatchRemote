@@ -18,6 +18,9 @@ final class IslandManager: ObservableObject {
     private var lastSent: IslandAttributes.ContentState?
     private var pending = false
     private var timer: Timer?
+    private var rotateTimer: Timer?
+    private var rotationIndex = 0
+    private var lastAdvance = Date.distantPast
 
     func attach(ble: BluetoothManager, remote: RemoteModel, settings: FeatureSettings, health: HealthStore) {
         if !cancellables.isEmpty { return }
@@ -34,11 +37,20 @@ final class IslandManager: ObservableObject {
             health.$snapshot.map { _ in () }.eraseToAnyPublisher(),
             health.$mask.map { _ in () }.eraseToAnyPublisher(),
             health.$minutes.map { _ in () }.eraseToAnyPublisher(),
+            health.$rotate.map { _ in () }.eraseToAnyPublisher(),
+            health.$rotateSec.map { _ in () }.eraseToAnyPublisher(),
             IconStore.shared.$version.map { _ in () }.eraseToAnyPublisher()
         ]
         Publishers.MergeMany(triggers)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.scheduleUpdate() }
+            .store(in: &cancellables)
+
+        health.$rotate.combineLatest(health.$rotateSec)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] on, seconds in
+                self?.configureRotation(on: on, seconds: seconds)
+            }
             .store(in: &cancellables)
 
         settings.$values
@@ -47,6 +59,15 @@ final class IslandManager: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.push(force: true) }
             .store(in: &cancellables)
+
+        /// The watch sends a small tick every few seconds while the numbers take turns. It wakes this app so the island can move on.
+        ble.eventObservers.append { [weak self] text in
+            if text == "TK" {
+                DispatchQueue.main.async {
+                    self?.advance()
+                }
+            }
+        }
 
         NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
@@ -65,6 +86,28 @@ final class IslandManager: ObservableObject {
 
     func restart() {
         statusText = "starting..."
+        push(force: true)
+    }
+
+    private func configureRotation(on: Bool, seconds: Int) {
+        rotateTimer?.invalidate()
+        rotateTimer = nil
+        lastAdvance = Date.distantPast
+        guard on, seconds >= 5 else { return }
+        rotateTimer = Timer.scheduledTimer(withTimeInterval: Double(seconds), repeats: true) { [weak self] _ in
+            self?.advance()
+        }
+    }
+
+    /// Moves to the next number. Called by the timer (app open) and by the watch's ticks (app in the background).
+    private func advance() {
+        guard let h = health, h.rotate else { return }
+        let n = h.islandItems().count
+        if n <= 1 { return }
+        let now = Date()
+        if now.timeIntervalSince(lastAdvance) < Double(h.rotateSec) * 0.7 { return }
+        lastAdvance = now
+        rotationIndex = (rotationIndex + 1) % n
         push(force: true)
     }
 
@@ -135,6 +178,9 @@ final class IslandManager: ObservableObject {
             }
             items = [IslandItem(kind: "edit", text: value > 0 ? "+\(value)" : "\(value)", progress: -1)]
         }
+        let n = items.count
+        let rotate = (health?.rotate ?? false) && n > 1 && !editing
+        let active = n > 0 ? rotationIndex % n : 0
         let state = IslandAttributes.ContentState(
             connected: connected,
             watchName: ble?.connectedName ?? "Watch",
@@ -142,7 +188,9 @@ final class IslandManager: ObservableObject {
             tool: tool,
             items: items,
             updated: health?.snapshot.time ?? Date(),
-            intervalMin: health?.minutes ?? 5
+            intervalMin: health?.minutes ?? 5,
+            activeIndex: active,
+            rotate: rotate
         )
         return decorated(state)
     }

@@ -58,6 +58,18 @@ private func compactItem(_ item: IslandItem) -> IslandItem {
     return c
 }
 
+/// The number that is showing right now (the first one, or the current one while taking turns).
+private func activeItem(_ s: IslandAttributes.ContentState) -> IslandItem? {
+    if s.items.isEmpty { return nil }
+    if s.rotate && s.items.count > 1 {
+        let n = s.items.count
+        return s.items[((s.activeIndex % n) + n) % n]
+    }
+    return s.items.first
+}
+
+private let slideSpring = Animation.spring(response: 0.4, dampingFraction: 0.85)
+
 /// A built-in symbol, an emoji, or the user's own image.
 struct ItemIcon: View {
     let item: IslandItem
@@ -113,7 +125,7 @@ struct WideTile: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            ItemIcon(item: item, live: live, base: 24, maxW: 340, maxH: 80)
+            ItemIcon(item: item, live: live, base: 24, maxW: 400, maxH: 80)
             Text(live ? item.text : "--")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(.white)
@@ -121,6 +133,32 @@ struct WideTile: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// One number shown big, used while the numbers take turns.
+struct BigTile: View {
+    let item: IslandItem
+    let live: Bool
+
+    var body: some View {
+        if isWide(item) {
+            VStack(spacing: 4) {
+                ItemIcon(item: item, live: live, base: 34, maxW: 400, maxH: 80)
+                Text(live ? item.text : "--")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundColor(.white)
+            }
+        } else {
+            HStack(spacing: 12) {
+                ItemIcon(item: clamped(item, 1.4), live: live, base: 38, maxW: 120, maxH: 70)
+                Text(live ? item.text : "--")
+                    .font(.system(size: 32, weight: .bold))
+                    .foregroundColor(.white)
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+            }
+        }
     }
 }
 
@@ -160,6 +198,89 @@ struct TileGrid: View {
     }
 }
 
+/// Shows one number at a time. The next one slides in from the right.
+struct RotatingTile: View {
+    let state: IslandAttributes.ContentState
+    let live: Bool
+
+    var body: some View {
+        let n = state.items.count
+        let idx = n > 0 ? ((state.activeIndex % n) + n) % n : 0
+        VStack(spacing: 8) {
+            if n > 0 {
+                ZStack {
+                    BigTile(item: state.items[idx], live: live)
+                        .id(state.items[idx].kind)
+                        .transition(.push(from: .trailing))
+                }
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .animation(slideSpring, value: idx)
+                HStack(spacing: 6) {
+                    ForEach(0..<n, id: \.self) { i in
+                        Circle()
+                            .fill(i == idx ? Color.white : Color.white.opacity(0.3))
+                            .frame(width: 6, height: 6)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct Panel: View {
+    let state: IslandAttributes.ContentState
+    let live: Bool
+
+    var body: some View {
+        if state.rotate && state.items.count > 1 && !state.editing {
+            RotatingTile(state: state, live: live)
+        } else {
+            TileGrid(items: state.items, live: live)
+        }
+    }
+}
+
+struct CompactLead: View {
+    let state: IslandAttributes.ContentState
+    let live: Bool
+    let base: CGFloat
+    let maxW: CGFloat
+    let maxH: CGFloat
+
+    var body: some View {
+        if let item = activeItem(state) {
+            ItemIcon(item: compactItem(item), live: live, base: base, maxW: maxW, maxH: maxH)
+                .id(item.kind)
+                .transition(.push(from: .trailing))
+                .animation(slideSpring, value: state.activeIndex)
+        } else {
+            Image(systemName: "applewatch")
+                .foregroundColor(.gray)
+        }
+    }
+}
+
+struct CompactTrail: View {
+    let state: IslandAttributes.ContentState
+    let live: Bool
+
+    var body: some View {
+        if let item = activeItem(state) {
+            Text(live ? item.text : "--")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white)
+                .id(item.kind)
+                .transition(.push(from: .trailing))
+                .animation(slideSpring, value: state.activeIndex)
+        } else {
+            Text("--")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white)
+        }
+    }
+}
+
 struct FooterLine: View {
     let state: IslandAttributes.ContentState
     let stale: Bool
@@ -195,7 +316,7 @@ struct LockScreenView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            TileGrid(items: state.items, live: state.connected && !stale)
+            Panel(state: state, live: state.connected && !stale)
             FooterLine(state: state, stale: stale)
         }
         .padding(14)
@@ -222,28 +343,16 @@ struct IslandLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 6) {
-                        TileGrid(items: context.state.items, live: live)
+                        Panel(state: context.state, live: live)
                         FooterLine(state: context.state, stale: context.isStale)
                     }
                 }
             } compactLeading: {
-                if let first = context.state.items.first {
-                    ItemIcon(item: compactItem(first), live: live, base: 18, maxW: 50, maxH: 34)
-                } else {
-                    Image(systemName: "applewatch")
-                        .foregroundColor(.gray)
-                }
+                CompactLead(state: context.state, live: live, base: 18, maxW: 58, maxH: 34)
             } compactTrailing: {
-                Text(live ? (context.state.items.first?.text ?? "--") : "--")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white)
+                CompactTrail(state: context.state, live: live)
             } minimal: {
-                if let first = context.state.items.first {
-                    ItemIcon(item: compactItem(first), live: live, base: 16, maxW: 34, maxH: 34)
-                } else {
-                    Image(systemName: "applewatch")
-                        .foregroundColor(.gray)
-                }
+                CompactLead(state: context.state, live: live, base: 16, maxW: 34, maxH: 34)
             }
             .keylineTint(Color.green)
         }

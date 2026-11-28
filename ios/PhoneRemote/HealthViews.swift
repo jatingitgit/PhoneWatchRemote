@@ -425,6 +425,57 @@ struct HealthScreen: View {
         .cornerRadius(14)
     }
 
+    private var rotateRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Take turns")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.black)
+                    Text("With 2 or more numbers on, the island shows one at a time and slides to the next.")
+                        .font(.system(size: 12))
+                        .foregroundColor(.gray)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { health.rotate },
+                    set: { health.setRotate($0) }
+                ))
+                .labelsHidden()
+                .tint(.black)
+            }
+            if health.rotate {
+                HStack {
+                    Text("Switch every")
+                        .font(.system(size: 15))
+                        .foregroundColor(.black)
+                    Spacer()
+                    Menu {
+                        ForEach(HealthStore.rotateOptions, id: \.self) { s in
+                            Button("\(s) seconds") {
+                                health.setRotateSec(s)
+                            }
+                        }
+                    } label: {
+                        Text("\(health.rotateSec) s")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color.black)
+                            .cornerRadius(10)
+                    }
+                }
+                Text("Each switch is an update to the island, and iOS limits how often it allows them. If the island ever freezes, pick a longer time. The watch sends a small Bluetooth tick each time so this app can update while another app is in front.")
+                    .font(.system(size: 12))
+                    .foregroundColor(.gray)
+            }
+        }
+        .padding(14)
+        .background(Color(white: 0.96))
+        .cornerRadius(14)
+    }
+
     private var refreshRow: some View {
         HStack {
             Text("Refresh every")
@@ -464,6 +515,7 @@ struct HealthScreen: View {
                     metricRow(m)
                 }
                 refreshRow
+                rotateRow
                 Text("build " + appBuildNumber)
                     .font(.system(size: 11))
                     .foregroundColor(.gray)

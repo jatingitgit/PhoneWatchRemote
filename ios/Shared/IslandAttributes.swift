@@ -23,6 +23,8 @@ struct IslandAttributes: ActivityAttributes {
         var items: [IslandItem]
         var updated: Date
         var intervalMin: Int
+        var activeIndex: Int = 0
+        var rotate: Bool = false
     }
 
     var name: String

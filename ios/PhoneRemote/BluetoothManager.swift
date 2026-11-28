@@ -38,6 +38,8 @@ final class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelega
     var onFrame: ((UInt8, Data) -> Void)?
     /// More listeners for longer messages (health numbers).
     var frameObservers: [(UInt8, Data) -> Void] = []
+    /// More listeners for short messages (island ticks).
+    var eventObservers: [(String) -> Void] = []
 
     private var frameBuffer = Data()
     private var frameTotal = 0
@@ -378,6 +380,9 @@ final class BluetoothManager: NSObject, ObservableObject, CBCentralManagerDelega
             onEvent?(text)
             onMusicEvent?(text)
             onContactsEvent?(text)
+            for observer in eventObservers {
+                observer(text)
+            }
         }
     }
 }

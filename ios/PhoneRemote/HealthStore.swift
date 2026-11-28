@@ -37,6 +37,9 @@ final class HealthStore: ObservableObject {
     @Published var snapshot = HealthSnapshot()
     @Published var mask: Int
     @Published var minutes: Int
+    @Published var rotate: Bool = (UserDefaults.standard.object(forKey: "rotate_on") as? Bool) ?? true
+    @Published var rotateSec: Int = (UserDefaults.standard.object(forKey: "rotate_sec") as? Int) ?? 8
+    static let rotateOptions = [5, 8, 10, 15, 30, 60]
 
     private weak var ble: BluetoothManager?
     private var cancellables = Set<AnyCancellable>()
@@ -81,6 +84,18 @@ final class HealthStore: ObservableObject {
         sendSettings()
     }
 
+    func setRotate(_ on: Bool) {
+        rotate = on
+        UserDefaults.standard.set(on, forKey: "rotate_on")
+        sendSettings()
+    }
+
+    func setRotateSec(_ s: Int) {
+        rotateSec = s
+        UserDefaults.standard.set(s, forKey: "rotate_sec")
+        sendSettings()
+    }
+
     private func save() {
         let d = UserDefaults.standard
         d.set(mask, forKey: "health_mask")
@@ -90,6 +105,7 @@ final class HealthStore: ObservableObject {
     /// The watch always sends every number, so this screen can show them all. The toggles only choose what the island shows.
     func sendSettings() {
         ble?.send("HS 63 \(minutes)")
+        ble?.send("IR \(rotate ? rotateSec : 0)")
     }
 
     func requestNow() {

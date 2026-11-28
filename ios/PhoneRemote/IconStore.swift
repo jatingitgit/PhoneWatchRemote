@@ -11,7 +11,13 @@ final class IconStore: ObservableObject {
 
     static let shared = IconStore()
 
-    static let maxLength = 340.0
+    /// About the full width of the expanded island: 376 pt on the large iPhones (Plus and Max), 340 pt on the others.
+    static var maxLength: Double {
+        let w = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first?.screen.bounds.width ?? 393
+        return w >= 430 ? 376 : 340
+    }
     static let maxHeight = 80.0
 
     @Published var version = 0
